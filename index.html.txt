@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>モールスID通信機 - Ver.18.1(空白キー拡張版)</title>
+    <script src="https://unpkg.com/peerjs@1.4.7/dist/peerjs.min.js"></script>
+    <style>
+        body {
+            font-family: 'Courier New', Courier, monospace;
+            background: #0d1117;
+            color: #58a6ff;
+            padding: 20px;
+            margin: 0;
+            display: grid;
+            grid-template-columns: 320px 1fr 0px;
+            grid-template-rows: auto 1fr;
+            gap: 20px;
+            max-width: 1450px;
+            margin: 0 auto;
+            user-select: none;
+            -webkit-user-select: none;
+            transition: grid-template-columns 0.4s ease;
+        }
+        
+        body.admin-layout {
+            grid-template-columns: 320px 1fr 400px;
+        }
+        
+        .left-column {
+            grid-column: 1;
+            grid-row: 1 / 3;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+        
+        .main-panel {
+            grid-column: 2;
+            grid-row: 2;
+            background: #161b22;
+            padding: 25px;
+            border-radius: 10px;
+            border: 2px solid #30363d;
+            text-align: center;
+        }
+
+        .rx-box {
+            grid-column: 2;
+            grid-row: 1;
+            background: #0d1117;
+            border: 2px dashed #30363d;
+            border-radius: 10px;
+            padding: 15px;
+            min-height: 80px;
+            position: relative;
+            transition: 0.3s;
+        }
+        .rx-box.receiving { border-color: #50fa7b; box-shadow: 0 0 15px rgba(80, 250, 123, 0.2); }
+        .rx-box.admin-intercept { border-color: #ff3366; box-shadow: 0 0 20px rgba(255, 51, 102, 0.3); }
+        
+        .rx-title {
+            position: absolute;
+            top: -10px; left: 15px;
+            background: #0d1117; padding: 0 5px;
+            color: #8b949e; font-size: 12px; font-weight: bold;
+        }
+        #rxMessage { font-size: 24px; color: #fff; font-weight: bold; margin-top: 10px; letter-spacing: 2px; }
+        #rxRawMorse { font-size: 14px; color: #8b949e; margin-top: 5px; }
+
+        .admin-panel {
+            grid-column: 3;
+            grid-row: 1 / 3;
+            background: #161b22;
+            border: 2px solid #ff3366;
+            border-radius: 10px;
+            padding: 15px;
+            display: none;
+            flex-direction: column;
+            box-shadow: 0 0 20px rgba(255, 51, 102, 0.15);
+            overflow: hidden;
+        }
+        .admin-panel.show { display: flex; }
+        .admin-table-wrapper {
+            flex: 1;
+            overflow-y: auto;
+            margin-top: 10px;
+            border: 1px solid #30363d;
+            background: #0d1117;
+            border-radius: 5px;
+        }
+        .admin-table { width: 100%; border-collapse: collapse; font-size: 12px; text-align: left; }
+        .admin-table th { background: #21262d; color: #ff3366; padding: 8px; position: sticky; top: 0; border-bottom: 2px solid #30363d; }
+        .admin-table td { padding: 8px; border-bottom: 1px solid #21262d; color: #c9d1d9; word-break: break-all; }
+        .admin-table tr:hover { background: rgba(255, 51, 102, 0.05); }
+        .tag-route { background: #ff3366; color: #fff; padding: 2px 6px; border-radius: 3px; font-weight: bold; font-size: 11px; letter-spacing: 1px; }
+
+        .box { background: #161b22; padding: 15px; border-radius: 10px; border: 2px solid #30363d; }
+        h3 { color: #58a6ff; font-size: 14px; margin-top: 0; border-bottom: 1px solid #30363d; padding-bottom: 5px; }
+        
+        .scroll-table { max-height: 150px; overflow-y: auto; font-size: 12px; }
+        .morse-table { width: 100%; border-collapse: collapse; }
+        .morse-table td { padding: 3px 5px; color: #8b949e; }
+        .morse-table .char { color: #ff79c6; font-weight: bold; width: 20px; }
+        .morse-table .code { color: #50fa7b; font-size: 13px; letter-spacing: 1px; }
+
+        .my-id-display {
+            font-size: 28px; font-weight: bold; color: #00ffcc; text-align: center;
+            background: #0d1117; padding: 5px; border-radius: 5px; border: 1px solid #00ffcc;
+            letter-spacing: 3px; text-shadow: 0 0 8px rgba(0,255,204,0.3);
+        }
+        .my-id-display.admin-mode { color: #ff3366; border-color: #ff3366; text-shadow: 0 0 12px #ff3366; }
+        
+        .dial-section-title { font-size: 12px; color: #8b949e; font-weight: bold; margin: 10px 0 5px 0; text-align: left; letter-spacing: 1px; }
+        .dial-container { display: flex; justify-content: center; gap: 15px; margin: 10px 0 20px 0; flex-wrap: wrap; background: #0d1117; padding: 15px; border-radius: 8px; border: 1px solid #21262d; }
+        .dial-wrapper { display: flex; flex-direction: column; align-items: center; }
+        .dial-label { font-size: 10px; color: #8b949e; margin-bottom: 5px; }
+        
+        .rotary-dial {
+            width: 65px; height: 65px; border-radius: 50%;
+            background: radial-gradient(circle, #30363d 25%, #21262d 65%, #161b22 100%);
+            border: 3px solid #30363d; cursor: crosshair; position: relative; touch-action: none;
+            box-shadow: inset 0 0 8px rgba(0,0,0,0.8), 0 4px 6px rgba(0,0,0,0.5);
+        }
+        .rotary-dial::after {
+            content: ''; position: absolute; top: 4px; left: 50%; width: 3px; height: 12px;
+            background: #ff79c6; transform: translateX(-50%); border-radius: 2px;
+        }
+        .rotary-dial.focused { border-color: #58a6ff; box-shadow: 0 0 15px rgba(88, 166, 255, 0.5); }
+        .dial-value { 
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(0deg) !important; 
+            font-size: 22px; font-weight: bold; color: #ff79c6; pointer-events: none; z-index: 2;
+        }
+        
+        .rotary-dial.matched { border-color: #ffaa00; }
+        .rotary-dial.matched::after { background: #ffaa00; }
+        .rotary-dial.matched .dial-value { color: #ffaa00; text-shadow: 0 0 8px #ffaa00; }
+        
+        .rotary-dial.my-active { border-color: #21262d; }
+        .rotary-dial.my-active::after { background: #00ffcc; }
+        .rotary-dial.my-active .dial-value { color: #00ffcc; text-shadow: 0 0 8px #00ffcc; }
+        .rotary-dial.my-active.focused { border-color: #00ffcc; box-shadow: 0 0 15px rgba(0,255,204,0.4); }
+
+        .rotary-dial.admin-matched { border-color: #ff3366; }
+        .rotary-dial.admin-matched::after { background: #ff3366; }
+        .rotary-dial.admin-matched .dial-value { color: #ff3366; text-shadow: 0 0 10px #ff3366; }
+
+        .key-pad { margin: 15px auto; width: 70%; padding: 20px; background: #21262d; border: 2px solid #30363d; border-radius: 10px; font-size: 18px; color: #8b949e; transition: 0.1s; }
+        .key-pad.active { background: #ff79c6; color: #fff; box-shadow: 0 0 20px #ff79c6; }
+        .key-pad.disabled { background: #222 !important; color: #444 !important; border-color: #333 !important; box-shadow: none !important; cursor: not-allowed; }
+
+        #signalStream { background: #0d1117; padding: 10px; border-radius: 5px; border: 1px solid #30363d; min-height: 35px; font-size: 20px; color: #ff79c6; letter-spacing: 2px; word-break: break-all; margin: 10px 0; text-align: left; }
+        #signalStream.disabled { background: #141414; color: #444; }
+        
+        .btn-send { font-size: 18px; padding: 10px 30px; cursor: pointer; background: #ff79c6; border: none; color: #fff; font-weight: bold; border-radius: 5px; }
+        .btn-send:hover { background: #ff92df; }
+        .btn-send:disabled { background: #30363d !important; color: #8b949e !important; cursor: not-allowed; box-shadow: none; }
+        .btn-clear { background: #30363d; color: #8b949e; font-size: 12px; border: none; padding: 5px 10px; border-radius: 3px; cursor: pointer; margin-left: 10px;}
+
+        #statusLog { color: #ff5555; font-size: 14px; margin-top: 5px; font-weight: bold; }
+
+        .text-conv-input {
+            width: 100%; box-sizing: border-box; background: #0d1117; border: 1px solid #30363d;
+            color: #fff; padding: 8px; border-radius: 5px; font-family: monospace; font-size: 13px; margin-bottom: 10px; resize: vertical;
+        }
+        .btn-conv {
+            width: 100%; padding: 8px; background: #58a6ff; border: none; color: #fff;
+            font-weight: bold; border-radius: 5px; cursor: pointer; font-size: 12px;
+        }
+        .btn-conv:hover { background: #79b7ff; }
+
+        .toggle-switch { display: flex; align-items: center; justify-content: space-between; background: #0d1117; padding: 8px 12px; border-radius: 5px; border: 1px solid #30363d; margin-top: 5px; }
+        .switch-label { font-size: 11px; color: #c9d1d9; font-weight: bold; }
+        .switch-input { cursor: pointer; width: 40px; height: 20px; appearance: none; background: #30363d; border-radius: 10px; position: relative; outline: none; transition: 0.3s; }
+        .switch-input:checked { background: #50fa7b; }
+        .switch-input::before { content: ''; position: absolute; width: 16px; height: 16px; border-radius: 50%; top: 2px; left: 2px; background: #fff; transition: 0.3s; }
+        .switch-input:checked::before { left: 22px; }
+        
+        .online-list { list-style: none; padding: 0; margin: 5px 0 0 0; max-height: 100px; overflow-y: auto; font-size: 12px; }
+        .online-item { display: flex; justify-content: space-between; padding: 4px 6px; background: #0d1117; border-bottom: 1px solid #21262d; border-radius: 3px; margin-bottom: 2px; cursor: pointer; }
+        .online-item:hover { background: #21262d; color: #00ffcc; }
+        .online-dot { width: 8px; height: 8px; background: #50fa7b; border-radius: 50%; display: inline-block; box-shadow: 0 0 6px #50fa7b; margin-right: 5px; }
+
+        @media (max-width: 1024px) {
+            body.admin-layout { display: flex; flex-direction: column; }
+            .admin-panel { max-height: 400px; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="left-column">
+    <div class="box">
+        <h3>[ モールス符号一覧 ]</h3>
+        <div class="scroll-table">
+            <table class="morse-table" id="morseHelpTable"></table>
+        </div>
+    </div>
+
+    <div class="box">
+        <h3>[ P2P NETWORK CONFIG ]</h3>
+        <div class="toggle-switch">
+            <span class="switch-label">STUN SERVER (広域通信)</span>
+            <input type="checkbox" id="stunToggle" class="switch-input" onchange="reconnectPeer()">
+        </div>
+        <p style="font-size: 10px; color: #8b949e; margin: 5px 0 0 0;">OFF:ローカル分離 / ON:グローバルシグナリング</p>
+    </div>
+
+    <div class="box">
+        <h3>[ オンラインアクティブID ]</h3>
+        <ul class="online-list" id="onlineUserList">
+            <li style="color:#8b949e; font-size:11px; padding:5px;">同期シグナル探索中...</li>
+        </ul>
+    </div>
+
+    <div class="box">
+        <h3>[ あなたのマイID ]</h3>
+        <p style="font-size: 11px; color: #8b949e; margin: 0 0 10px 0;">URLに ?auth=20110614 をつけて開くと…?</p>
+        <div class="my-id-display" id="myIdDisplay">-----</div>
+    </div>
+
+    <div class="box" id="textConverterBox">
+        <h3>[ テキスト送信変換 ]</h3>
+        <p style="font-size: 11px; color: #8b949e; margin: 0 0 8px 0;">英文や数字を入力してバッファへ自動変換</p>
+        <textarea id="textInput" class="text-conv-input" rows="2" placeholder="HELLO 123"></textarea>
+        <button class="btn-conv" onclick="convertTextToMorse()">符号変換してバッファへ送出</button>
+    </div>
+</div>
+
+<div class="rx-box" id="rxBox">
+    <div class="rx-title" id="rxTitle">[受信モニター - RECEIVER]</div>
+    <div id="rxStatus" style="font-size: 12px; color: #8b949e;">ネットワーク接続中...</div>
+    <div id="rxMessage">---</div>
+    <div id="rxRawMorse"></div>
+</div>
+
+<div class="admin-panel" id="adminPanel">
+    <h3 style="color: #ff3366; border-color: #ff3366;">⚡ [ リアルタイム通信傍受ログ ]</h3>
+    <p style="font-size: 11px; color: #8b949e; margin: 5px 0 0 0;">ネットワーク全体の交信を検知・記録中...</p>
+    <div class="admin-table-wrapper">
+        <table class="admin-table">
+            <thead>
+                <tr>
+                    <th style="width: 130px;">通信経路 (ROUTE)</th>
+                    <th>解読内容 (DATA)</th>
+                </tr>
+            </thead>
+            <tbody id="adminLogBody"></tbody>
+        </table>
+    </div>
+</div>
+
+<div class="main-panel">
+    <h3 style="border:none; font-size: 16px; margin-bottom: 0;">[ ROTARY DIAL TRANSMITTER ]</h3>
+    
+    <div class="dial-section-title">▼ 1. マイID設定ダイヤル (中心から線を引っ張るように回す)</div>
+    <div class="dial-container" style="border-color: #00ffcc;">
+        <div class="dial-wrapper"><div class="dial-label">1桁目</div><div class="rotary-dial my-active" id="myDial0"><div class="dial-value">1</div></div></div>
+        <div class="dial-wrapper"><div class="dial-label">2桁目</div><div class="rotary-dial my-active" id="myDial1"><div class="dial-value">1</div></div></div>
+        <div class="dial-wrapper"><div class="dial-label">3桁目</div><div class="rotary-dial my-active" id="myDial2"><div class="dial-value">1</div></div></div>
+        <div class="dial-wrapper"><div class="dial-label">4桁目</div><div class="rotary-dial my-active" id="myDial3"><div class="dial-value">1</div></div></div>
+        <div class="dial-wrapper"><div class="dial-label">5桁目</div><div class="rotary-dial my-active" id="myDial4"><div class="dial-value">1</div></div></div>
+    </div>
+
+    <div class="dial-section-title">▼ 2. ターゲット同調ダイヤル (中心から線を引っ張るように回す)</div>
+    <div class="dial-container">
+        <div class="dial-wrapper"><div class="dial-label">1桁目</div><div class="rotary-dial" id="dial0"><div class="dial-value">1</div></div></div>
+        <div class="dial-wrapper"><div class="dial-label">2桁目</div><div class="rotary-dial" id="dial1"><div class="dial-value">1</div></div></div>
+        <div class="dial-wrapper"><div class="dial-label">3桁目</div><div class="rotary-dial" id="dial2"><div class="dial-value">1</div></div></div>
+        <div class="dial-wrapper"><div class="dial-label">4桁目</div><div class="rotary-dial" id="dial3"><div class="dial-value">1</div></div></div>
+        <div class="dial-wrapper"><div class="dial-label">5桁目</div><div class="rotary-dial" id="dial4"><div class="dial-value">1</div></div></div>
+    </div>
+
+    <div id="statusLog">> ダイヤルを回して相手に同調させてください...</div>
+
+    <p style="font-size: 12px; color: #8b949e; margin-top: 20px; margin-bottom: 5px;">3. 【ENTERキー】で符号を入力 / 【^キー】または【Tabキー】でスペース（区切り）</p>
+    <div id="keyPad" class="key-pad">ENTER KEY (電鍵)</div>
+
+    <div style="font-size: 12px; color: #8b949e; text-align: left;">[ 送信バッファ ] <button class="btn-clear" onclick="clearBuffer()">クリア</button></div>
+    <div id="signalStream"></div>
+
+    <button class="btn-send" id="btnSend" onclick="transmitMessage()">更新送信 (UPDATE)</button>
+</div>
+
+<script>
+const MORSE_MAP = {
+    'A': '.-', 'B': '-...', 'C': '-.-.', 'D': '-..', 'E': '.', 'F': '..-.', 'G': '--.', 'H': '....',
+    'I': '..', 'J': '.---', 'K': '-.-', 'L': '.-..', 'M': '--', 'N': '-.', 'O': '---', 'P': '.--.',
+    'Q': '--.-', 'R': '.-.', 'S': '...', 'T': '-', 'U': '..-', 'V': '...-', 'W': '.--', 'X': '-..-',
+    'Y': '-.--', 'Z': '--..', '1': '.----', '2': '..---', '3': '...--', '4': '....-', '5': '.....',
+    '6': '-....', '7': '--...', '8': '---..', '9': '----.', '0': '-----'
+};
+const REVERSE_MORSE_MAP = {};
+for (let key in MORSE_MAP) { REVERSE_MORSE_MAP[MORSE_MAP[key]] = key; }
+
+const table = document.getElementById('morseHelpTable');
+const keys = Object.keys(MORSE_MAP);
+for(let i=0; i<keys.length; i+=2) {
+    let tr = document.createElement('tr');
+    tr.innerHTML = `<td class="char">${keys[i]}</td><td class="code">${MORSE_MAP[keys[i]]}</td>`;
+    if(keys[i+1]) { tr.innerHTML += `<td class="char">${keys[i+1]}</td><td class="code">${MORSE_MAP[keys[i+1]]}</td>`; }
+    table.appendChild(tr);
+}
+
+const VirtualAuthServer = (() => {
+    const _dbKey = "20110614"; 
+    return {
+        postAuthRequest: async (inputPassword) => {
+            await new Promise(resolve => setTimeout(resolve, 300));
+            if (inputPassword === _dbKey) {
+                return { status: 200, message: "Access Granted", role: "admin" };
+            } else {
+                return { status: 403, message: "Invalid Admin Credentials", role: null };
+            }
+        }
+    };
+})();
+
+const urlParams = new URLSearchParams(window.location.search);
+let isAdmin = false;
+
+let myID = String(Math.floor(10000 + Math.random() * 90000));
+let myCurrentValues = myID.split('');
+
+const localBus = new BroadcastChannel('morse_admin_channel');
+const DIAL_CHARS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
+let currentValues = ['1', '1', '1', '1', '1'];
+let activeDialIndex = 0;
+let activeMyDialIndex = 0;
+let audioCtx = null; let oscillator = null; let gainNode = null;
+let enterPressed = false; let keyDownTime = 0;
+let isCheckingPassword = false;
+let peer = null;
+let activeUsers = {};
+
+let targetAngles = [0, 0, 0, 0, 0];
+let myAngles = [0, 0, 0, 0, 0];
+
+(async () => {
+    const authCode = urlParams.get('auth');
+    if (authCode) {
+        const response = await VirtualAuthServer.postAuthRequest(authCode);
+        if (response.status === 200) {
+            isAdmin = true;
+            document.getElementById('myIdDisplay').innerText = "OoOoO";
+            document.getElementById('myIdDisplay').classList.add('admin-mode');
+            window.history.replaceState({}, document.title, window.location.pathname);
+            document.getElementById('rxStatus').innerText = "🛑 管理者回線：傍受スタンバイ（オールグリーン）";
+            document.getElementById('rxStatus').style.color = "#ff3366";
+            toggleAdminUI(true);
+        }
+    }
+    setupInitialAngles();
+    setupMyDialDisplay();
+    reconnectPeer();
+})();
+
+function setupInitialAngles() {
+    for(let i=0; i<5; i++) {
+        let targetIdx = DIAL_CHARS.indexOf(currentValues[i]);
+        targetAngles[i] = targetIdx * 36;
+        document.getElementById(`dial${i}`).style.transform = `rotate(${targetAngles[i]}deg)`;
+
+        let myIdx = DIAL_CHARS.indexOf(myCurrentValues[i]);
+        myAngles[i] = myIdx * 36;
+        document.getElementById(`myDial${i}`).style.transform = `rotate(${myAngles[i]}deg)`;
+    }
+}
+
+function setupMyDialDisplay() {
+    for (let i = 0; i < 5; i++) {
+        document.getElementById(`myDial${i}`).querySelector('.dial-value').innerText = myCurrentValues[i];
+    }
+    if (!isAdmin) {
+        document.getElementById('myIdDisplay').innerText = myCurrentValues.join('');
+    }
+}
+
+function reconnectPeer() {
+    if (peer) peer.destroy();
+    
+    const useStun = document.getElementById('stunToggle').checked;
+    const config = useStun ? {
+        config: {
+            iceServers: [
+                { urls: 'stun:stun.l.google.com:19002' },
+                { urls: 'stun:stun1.l.google.com:19002' }
+            ]
+        }
+    } : { config: { iceServers: [] } };
+
+    const currentMyIDStr = myCurrentValues.join('');
+    peer = new Peer(`morse-id-${currentMyIDStr}`, config);
+
+    peer.on('open', () => {
+        if(!isAdmin) {
+            document.getElementById('rxStatus').innerText = useStun ? "📡 オンライン(STUN有効・待機中)" : "📡 オンライン(ローカル待機中...)";
+            document.getElementById('rxStatus').style.color = "#50fa7b";
+        }
+        sendPing();
+    });
+    peer.on('connection', (conn) => {
+        conn.on('data', (data) => { processIncomingData(data); });
+    });
+    peer.on('error', (err) => {
+        if (err.type === 'unavailable-id') {
+            document.getElementById('rxStatus').innerText = "⚠️ ID競合: 別ダイヤルを選択してください";
+            document.getElementById('rxStatus').style.color = "#ff5555";
+        }
+    });
+}
+
+localBus.onmessage = (event) => {
+    const data = event.data;
+    if (!data) return;
+    
+    if (data.type === 'ping') {
+        activeUsers[data.id] = Date.now();
+        updateOnlineUserListUI();
+        localBus.postMessage({ type: 'pong', id: myCurrentValues.join('') });
+        return;
+    }
+    if (data.type === 'pong') {
+        activeUsers[data.id] = Date.now();
+        updateOnlineUserListUI();
+        return;
+    }
+
+    const currentMyIDStr = myCurrentValues.join('');
+    if (isAdmin || currentValues.join('') === "OoOoO") {
+        if (data.isIntercept) processIncomingData(data);
+    } else {
+        if (!data.isIntercept && data.to === currentMyIDStr) processIncomingData(data);
+    }
+};
+
+function sendPing() {
+    localBus.postMessage({ type: 'ping', id: myCurrentValues.join('') });
+}
+setInterval(sendPing, 3000);
+
+function updateOnlineUserListUI() {
+    const listEl = document.getElementById('onlineUserList');
+    listEl.innerHTML = '';
+    const now = Date.now();
+    let count = 0;
+
+    for (let id in activeUsers) {
+        if (now - activeUsers[id] < 7000) {
+            if (id === myCurrentValues.join('')) continue;
+            count++;
+            const li = document.createElement('li');
+            li.className = 'online-item';
+            li.innerHTML = `<span><span class="online-dot"></span>ID: ${id}</span><span style="color:#8b949e; font-size:10px;">STANDBY</span>`;
+            li.onclick = () => {
+                const digits = id.split('');
+                for(let i=0; i<5; i++) {
+                    currentValues[i] = digits[i];
+                    document.getElementById(`dial${i}`).querySelector('.dial-value').innerText = digits[i];
+                    targetAngles[i] = DIAL_CHARS.indexOf(digits[i]) * 36;
+                    document.getElementById(`dial${i}`).style.transform = `rotate(${targetAngles[i]}deg)`;
+                }
+                playClickSound();
+                updateDialVisuals();
+            };
+            listEl.appendChild(li);
+        }
+    }
+    if (count === 0) {
+        listEl.innerHTML = '<li style="color:#8b949e; font-size:11px; padding:5px;">他端末の探索中...</li>';
+    }
+}
+
+function processIncomingData(data) {
+    if (!data || !data.morse) return;
+    let morseLetters = data.morse.split(' ');
+    let translatedText = "";
+    for (let letter of morseLetters) {
+        if (letter === "") translatedText += " ";
+        else if (REVERSE_MORSE_MAP[letter]) translatedText += REVERSE_MORSE_MAP[letter];
+        else translatedText += "?";
+    }
+    const rxBox = document.getElementById('rxBox');
+    const currentMyIDStr = myCurrentValues.join('');
+    
+    if (data.isIntercept || isAdmin || currentValues.join('') === "OoOoO") {
+        rxBox.classList.add('admin-intercept');
+        setTimeout(() => rxBox.classList.remove('admin-intercept'), 1500);
+        document.getElementById('rxTitle').innerText = "⚡ [管理者広域傍受モニター - INTERCEPT]";
+        document.getElementById('rxStatus').innerText = `🕵️ 通信検知 -> [ID: ${data.from}] から [ID: ${data.to}] への暗号`;
+        document.getElementById('rxStatus').style.color = "#ff3366";
+        addLogToTable(data.from, data.to, translatedText, data.morse);
+    } else if (data.to === currentMyIDStr) {
+        rxBox.classList.add('receiving');
+        setTimeout(() => rxBox.classList.remove('receiving'), 1000);
+        document.getElementById('rxTitle').innerText = "[受信モニター - RECEIVER]";
+        document.getElementById('rxStatus').innerText = `🎵 ID:${data.from} からの新着シグナル！`;
+        document.getElementById('rxStatus').style.color = "#50fa7b";
+    }
+    if (data.to === currentMyIDStr || data.isIntercept || isAdmin || currentValues.join('') === "OoOoO") {
+        document.getElementById('rxRawMorse').innerText = `受信符号: ${data.morse}`;
+        document.getElementById('rxMessage').innerText = translatedText;
+        playIncomingBeep(data.isIntercept || isAdmin || currentValues.join('') === "OoOoO");
+    }
+}
+
+function addLogToTable(from, to, text, morse) {
+    const tbody = document.getElementById('adminLogBody');
+    if (tbody.firstChild) {
+        const lastText = tbody.firstChild.innerHTML;
+        if (lastText.includes(`${from} ➔ ${to}`) && lastText.includes(morse)) return;
+    }
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td><span class="tag-route">${from} ➔ ${to}</span></td><td><strong style="color: #fff; font-size:13px;">${text}</strong><br><span style="color:#8b949e; font-size:11px;">${morse}</span></td>`;
+    tbody.insertBefore(tr, tbody.firstChild);
+}
+
+function toggleAdminUI(show) {
+    const body = document.body;
+    const adminPanel = document.getElementById('adminPanel');
+    if (show) { body.classList.add('admin-layout'); adminPanel.classList.add('show'); } 
+    else { body.classList.remove('admin-layout'); adminPanel.classList.remove('show'); }
+}
+
+function selectDial(index) {
+    if (currentValues.join('') === "OoOoO") return;
+    activeDialIndex = index;
+    for(let i=0; i<5; i++) document.getElementById(`dial${i}`).classList.remove('focused');
+    document.getElementById(`dial${activeDialIndex}`).classList.add('focused');
+}
+
+// 📐 ラジアルドラッグ計算エンジン
+function getAngle(clientX, clientY, dialElement) {
+    const rect = dialElement.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    const dx = clientX - centerX;
+    const dy = clientY - centerY;
+    let angle = Math.atan2(dy, dx) * (180 / Math.PI);
+    angle = (angle + 90 + 360) % 360;
+    return angle;
+}
+
+let currentActiveTarget = null;
+let startAngle = 0;
+let baseAngle = 0;
+
+function handleDialStart(e, type, index, element) {
+    if (isCheckingPassword) return;
+    e.preventDefault();
+    if (type === 'target') {
+        if (currentValues.join('') === "OoOoO") activeDialIndex = index;
+        selectDial(index);
+        baseAngle = targetAngles[index];
+    } else {
+        baseAngle = myAngles[index];
+    }
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    startAngle = getAngle(clientX, clientY, element);
+    currentActiveTarget = { type, index, element };
+    document.body.style.cursor = 'crosshair';
+}
+
+window.addEventListener('mousemove', (e) => {
+    if (!currentActiveTarget || isCheckingPassword) return;
+    const currentAngle = getAngle(e.clientX, e.clientY, currentActiveTarget.element);
+    let angleDiff = currentAngle - startAngle;
+    if (angleDiff > 180) angleDiff -= 360;
+    if (angleDiff < -180) angleDiff += 360;
+    
+    let targetAngle = (baseAngle + angleDiff + 360) % 360;
+    let targetIdx = Math.round(targetAngle / 36) % 10;
+    let calculatedSnapAngle = targetIdx * 36;
+
+    if (currentActiveTarget.type === 'target') {
+        if (currentValues[currentActiveTarget.index] !== DIAL_CHARS[targetIdx]) {
+            currentValues[currentActiveTarget.index] = DIAL_CHARS[targetIdx];
+            currentActiveTarget.element.querySelector('.dial-value').innerText = DIAL_CHARS[targetIdx];
+            targetAngles[currentActiveTarget.index] = calculatedSnapAngle;
+            currentActiveTarget.element.style.transform = `rotate(${calculatedSnapAngle}deg)`;
+            playClickSound(); updateDialVisuals();
+        }
+    } else {
+        if (myCurrentValues[currentActiveTarget.index] !== DIAL_CHARS[targetIdx]) {
+            myCurrentValues[currentActiveTarget.index] = DIAL_CHARS[targetIdx];
+            currentActiveTarget.element.querySelector('.dial-value').innerText = DIAL_CHARS[targetIdx];
+            myAngles[currentActiveTarget.index] = calculatedSnapAngle;
+            currentActiveTarget.element.style.transform = `rotate(${calculatedSnapAngle}deg)`;
+            playClickSound();
+            if (!isAdmin) document.getElementById('myIdDisplay').innerText = myCurrentValues.join('');
+            reconnectPeer();
+        }
+    }
+});
+
+window.addEventListener('touchmove', (e) => {
+    if (!currentActiveTarget || isCheckingPassword) return;
+    const currentAngle = getAngle(e.touches[0].clientX, e.touches[0].clientY, currentActiveTarget.element);
+    let angleDiff = currentAngle - startAngle;
+    if (angleDiff > 180) angleDiff -= 360;
+    if (angleDiff < -180) angleDiff += 360;
+    
+    let targetAngle = (baseAngle + angleDiff + 360) % 360;
+    let targetIdx = Math.round(targetAngle / 36) % 10;
+    let calculatedSnapAngle = targetIdx * 36;
+
+    if (currentActiveTarget.type === 'target') {
+        if (currentValues[currentActiveTarget.index] !== DIAL_CHARS[targetIdx]) {
+            currentValues[currentActiveTarget.index] = DIAL_CHARS[targetIdx];
+            currentActiveTarget.element.querySelector('.dial-value').innerText = DIAL_CHARS[targetIdx];
+            targetAngles[currentActiveTarget.index] = calculatedSnapAngle;
+            currentActiveTarget.element.style.transform = `rotate(${calculatedSnapAngle}deg)`;
+            playClickSound(); updateDialVisuals();
+        }
+    } else {
+        if (myCurrentValues[currentActiveTarget.index] !== DIAL_CHARS[targetIdx]) {
+            myCurrentValues[currentActiveTarget.index] = DIAL_CHARS[targetIdx];
+            currentActiveTarget.element.querySelector('.dial-value').innerText = DIAL_CHARS[targetIdx];
+            myAngles[currentActiveTarget.index] = calculatedSnapAngle;
+            currentActiveTarget.element.style.transform = `rotate(${calculatedSnapAngle}deg)`;
+            playClickSound();
+            if (!isAdmin) document.getElementById('myIdDisplay').innerText = myCurrentValues.join('');
+            reconnectPeer();
+        }
+    }
+}, { passive: false });
+
+window.addEventListener('mouseup', () => { currentActiveTarget = null; document.body.style.cursor = 'default'; });
+window.addEventListener('touchend', () => { currentActiveTarget = null; });
+
+for(let i=0; i<5; i++) {
+    const dial = document.getElementById(`dial${i}`);
+    dial.addEventListener('mousedown', (e) => handleDialStart(e, 'target', i, dial));
+    dial.addEventListener('touchstart', (e) => handleDialStart(e, 'target', i, dial));
+    dial.addEventListener('wheel', (e) => handleDialWheel(e, 'target', i, dial), { passive: false });
+
+    const myDial = document.getElementById(`myDial${i}`);
+    myDial.addEventListener('mousedown', (e) => handleDialStart(e, 'my', i, myDial));
+    myDial.addEventListener('touchstart', (e) => handleDialStart(e, 'my', i, myDial));
+    myDial.addEventListener('wheel', (e) => handleDialWheel(e, 'my', i, myDial), { passive: false });
+}
+
+function handleDialWheel(e, type, index, element) {
+    e.preventDefault();
+    if (isCheckingPassword) return;
+    const direction = e.deltaY > 0 ? -1 : 1;
+    if (type === 'target') {
+        selectDial(index);
+        let currentIdx = DIAL_CHARS.indexOf(currentValues[index]);
+        let nextIdx = (currentIdx + direction + 10) % 10;
+        currentValues[index] = DIAL_CHARS[nextIdx];
+        element.querySelector('.dial-value').innerText = DIAL_CHARS[nextIdx];
+        targetAngles[index] = nextIdx * 36;
+        element.style.transform = `rotate(${targetAngles[index]}deg)`;
+        playClickSound(); updateDialVisuals();
+    } else {
+        let currentIdx = DIAL_CHARS.indexOf(myCurrentValues[index]);
+        let nextIdx = (currentIdx + direction + 10) % 10;
+        myCurrentValues[index] = DIAL_CHARS[nextIdx];
+        element.querySelector('.dial-value').innerText = DIAL_CHARS[nextIdx];
+        myAngles[index] = nextIdx * 36;
+        element.style.transform = `rotate(${myAngles[index]}deg)`;
+        playClickSound();
+        if (!isAdmin) document.getElementById('myIdDisplay').innerText = myCurrentValues.join('');
+        reconnectPeer();
+    }
+}
+
+// ⌨️ キーボード入力処理（空白処理のアップデート）
+window.addEventListener('keydown', (e) => {
+    if (isCheckingPassword) return;
+    
+    // 「^」キー (または「Tab」キー) が押されたら、バッファにスペース（文字区切り）を挿入
+    if (e.key === '^' || e.key === 'Tab') {
+        e.preventDefault();
+        const txStream = document.getElementById('signalStream');
+        if (txStream && txStream.innerText.length > 0 && !txStream.innerText.endsWith(' ')) {
+            txStream.innerText += ' ';
+            playClickSound(); // 区切りを入力した合図のクリック音
+        }
+        return;
+    }
+
+    if (currentValues.join('') === "OoOoO") return; 
+    if (e.code === 'Enter') {
+        e.preventDefault(); if (enterPressed) return;
+        enterPressed = true; keyDownTime = Date.now();
+        document.getElementById('keyPad').classList.add('active'); startTone();
+    }
+});
+
+let hasPrompted = false;
+
+function updateDialVisuals() {
+    const targetID = currentValues.join('');
+    const log = document.getElementById('statusLog');
+    const btnSend = document.getElementById('btnSend');
+    const keyPad = document.getElementById('keyPad');
+    const stream = document.getElementById('signalStream');
+    
+    if (targetID === "OoOoO") {
+        if (!hasPrompted && !isAdmin && !isCheckingPassword) {
+            isCheckingPassword = true;
+            hasPrompted = true; 
+            
+            setTimeout(async () => {
+                const pass = prompt("🔒 OVERRIDE DETECTED\n【セキュア・仮想サーバー認証モード】\n管理者確認用コードを入力してサーバーに送信してください:");
+                
+                if (pass !== null) {
+                    const response = await VirtualAuthServer.postAuthRequest(pass);
+                    
+                    if (response.status === 200) {
+                        isAdmin = true; 
+                        alert("認証成功。サーバーよりセッショントークンが発行されました。ログテーブルを展開します。");
+                        document.getElementById('myIdDisplay').innerText = "OoOoO";
+                        document.getElementById('myIdDisplay').classList.add('admin-mode');
+                        isCheckingPassword = false;
+                        updateDialVisuals();
+                    } else {
+                        alert(`認証失敗 (${response.status}): ${response.message}`);
+                        resetToSafeState();
+                    }
+                } else {
+                    resetToSafeState();
+                }
+            }, 100);
+        }
+
+        if (isAdmin) {
+            btnSend.disabled = true; btnSend.innerText = "送信不可 (VIEW ONLY)";
+            keyPad.classList.add('disabled'); keyPad.innerText = "🛑 管理者モード：送信機能はロックされています";
+            stream.classList.add('disabled'); clearBuffer();
+            toggleAdminUI(true); 
+        }
+    } else {
+        hasPrompted = false;
+        isCheckingPassword = false;
+        btnSend.disabled = false; btnSend.innerText = "更新送信 (UPDATE)";
+        keyPad.classList.remove('disabled'); keyPad.innerText = "ENTER KEY (電鍵)";
+        stream.classList.remove('disabled');
+        if (!isAdmin) toggleAdminUI(false); 
+    }
+
+    for(let i=0; i<5; i++) {
+        const dial = document.getElementById(`dial${i}`);
+        dial.classList.remove('matched', 'admin-matched');
+        if (targetID === "OoOoO") { dial.classList.add('admin-matched'); dial.classList.remove('focused'); } 
+        else if (targetID !== "11111") { dial.classList.add('matched'); }
+    }
+
+    if (targetID === "OoOoO") {
+        log.style.color = "#ff3366"; log.innerText = isAdmin ? `⚠️ OVERRIDE SUCCESS: パッシブ・ログテーブル展開。全交信を自動記録します。` : `🔒 サーバー認証通信中...`;
+    } else {
+        log.style.color = "#ffaa00"; log.innerText = `📡 現在の設定ID: [ ${targetID} ] に追従中...`;
+    }
+}
+
+function resetToSafeState() {
+    hasPrompted = false;
+    isCheckingPassword = false;
+    currentValues = ['1', '1', '1', '1', '1'];
+    for(let i=0; i<5; i++) {
+        document.getElementById(`dial${i}`).querySelector('.dial-value').innerText = '1';
+        targetAngles[i] = 0;
+        document.getElementById(`dial${i}`).style.transform = "rotate(0deg)";
+    }
+    updateDialVisuals();
+}
+
+function playClickSound() {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain();
+    osc.type = 'triangle'; osc.frequency.setValueAtTime(120, audioCtx.currentTime);
+    gain.gain.setValueAtTime(0.03, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.04);
+    osc.connect(gain); gain.connect(audioCtx.destination); osc.start(); osc.stop(audioCtx.currentTime + 0.04);
+}
+
+function playIncomingBeep(isIntercept) {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain();
+    osc.type = 'sine'; osc.frequency.setValueAtTime(isIntercept ? 350 : 600, audioCtx.currentTime);
+    gain.gain.setValueAtTime(0.05, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.4);
+    osc.connect(gain); gain.connect(audioCtx.destination); osc.start(); osc.stop(audioCtx.currentTime + 0.4);
+}
+
+function startTone() {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    oscillator = audioCtx.createOscillator(); gainNode = audioCtx.createGain();
+    oscillator.type = 'sine'; oscillator.frequency.setValueAtTime(800, audioCtx.currentTime); 
+    gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
+    oscillator.connect(gainNode); gainNode.connect(audioCtx.destination); oscillator.start();
+}
+function stopTone() { if (oscillator) { oscillator.stop(); oscillator.disconnect(); oscillator = null; } }
+
+window.addEventListener('keyup', (e) => {
+    if (currentValues.join('') === "OoOoO" || isCheckingPassword) return;
+    
+    // スペースキー機能に干渉しないよう、「^」「Tab」はスルー
+    if (e.key === '^' || e.key === 'Tab') return;
+
+    const txStream = document.getElementById('signalStream');
+    if (e.code === 'Enter') {
+        if (!enterPressed) return; enterPressed = false;
+        document.getElementById('keyPad').classList.remove('active'); stopTone();
+        const duration = Date.now() - keyDownTime;
+        txStream.innerText += (duration < 180) ? "." : "-";
+    }
+});
+
+function clearBuffer() { document.getElementById('signalStream').innerText = ""; }
+
+function transmitMessage() {
+    const txStream = document.getElementById('signalStream');
+    const rawMorse = txStream.innerText.trim();
+    const targetID = currentValues.join('');
+    const currentMyIDStr = myCurrentValues.join('');
+    if (rawMorse.length === 0 || targetID === "11111" || targetID === "OoOoO" || isCheckingPassword) return;
+
+    const packetNormal = { from: isAdmin ? "OoOoO" : currentMyIDStr, to: targetID, morse: rawMorse, isIntercept: false };
+    const packetIntercept = { from: isAdmin ? "OoOoO" : currentMyIDStr, to: targetID, morse: rawMorse, isIntercept: true };
+
+    localBus.postMessage(packetNormal);
+    localBus.postMessage(packetIntercept);
+
+    const conn = peer.connect(`morse-id-${targetID}`);
+    conn.on('open', () => {
+        conn.send(packetNormal);
+        document.getElementById('statusLog').style.color = "#00ffcc";
+        document.getElementById('statusLog').innerText = `⚡ 送信完了: ID:${targetID} への暗号送出に成功しました。`;
+        clearBuffer();
+    });
+    conn.on('error', (err) => {
+        document.getElementById('statusLog').style.color = "#00ffcc";
+        document.getElementById('statusLog').innerText = `⚡ ローカル同期完了: 暗号が傍受ログおよび対象IDへ中継されました。`;
+        clearBuffer();
+    });
+
+    const adminConn = peer.connect(`morse-id-OoOoO`);
+    adminConn.on('open', () => { adminConn.send(packetIntercept); });
+    adminConn.on('error', () => {});
+}
+
+function convertTextToMorse() {
+    const textInput = document.getElementById('textInput');
+    const txStream = document.getElementById('signalStream');
+    if (!textInput || !txStream) return;
+    const inputStr = textInput.value.toUpperCase();
+    let resultMorse = [];
+    for (let char of inputStr) {
+        if (char === ' ' || char === '　') resultMorse.push(''); 
+        else if (MORSE_MAP[char]) resultMorse.push(MORSE_MAP[char]);
+    }
+    txStream.innerText = resultMorse.join(' ') + ' ';
+}
+
+updateDialVisuals();
+</script>
+
+</body>
+</html>
